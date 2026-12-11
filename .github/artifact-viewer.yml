@@ -1,4 +1,0 @@
-workflows:
-  .github/workflows/test.yml:
-    - coverage-html
-    - coverage-summary

@@ -1,0 +1,37 @@
+name: update-agent-docs
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: agent-docs
+  cancel-in-progress: false   # run one at a time, don't skip any
+
+permissions:
+  contents: write             # to push the AGENTS.md commit
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0      # full history, needed for git diff
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install langchain-openai langchain-core python-dotenv pydantic
+
+      - run: python generate.py
+        env:
+          LAST_SYNC: ${{ vars.LAST_SYNC }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GH_TOKEN: ${{ secrets.VARS_TOKEN }}   # token that can write variables
+          LANGSMITH_TRACING: ${{ secrets.LANGSMITH_TRACING }}
+          LANGSMITH_ENDPOINT: ${{ secrets.LANGSMITH_ENDPOINT }}
+          LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+          LANGSMITH_AGENT_ID: ${{ secrets.LANGSMITH_AGENT_ID }}
+          LANGSMITH_AGENT_ENVIRONMENT: ${{ secrets.LANGSMITH_AGENT_ENVIRONMENT }}
