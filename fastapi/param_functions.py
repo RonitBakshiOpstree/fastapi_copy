@@ -2440,9 +2440,10 @@ def Depends(  # noqa: N802
                 that handles the request (similar to when using `"function"`), but end
                 **after** the response is sent back to the client. So, the dependency
                 function will be executed **around** the **request** and response cycle.
-            * `"lifespan"` lets requests share a resource such as a database pool.
-                FastAPI calls the dependency once at startup. If it uses `yield`,
-                FastAPI runs its cleanup at shutdown.
+            * `"lifespan"`: the dependency is evaluated **once** when the application
+                starts and the same value is reused for every request. It is cleaned up
+                when the application shuts down. Use this for resources like database
+                connection pools that should live for the application lifetime.
 
             Read more about it in the
             [FastAPI docs for FastAPI Dependencies with yield](https://fastapi.tiangolo.com/tutorial/dependencies/dependencies-with-yield/#early-exit-and-scope)

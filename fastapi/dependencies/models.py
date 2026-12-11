@@ -53,35 +53,15 @@ class Dependant:
     use_cache: bool = True
     path: str | None = None
     scope: Literal["function", "request", "lifespan"] | None = None
-    concurrency: _DependencyConcurrency | None = None
 
-
-_UsesScopesCache = dict[int, tuple[Dependant, bool]]
-_CALLABLE_CLASSIFICATION_CACHE_SIZE = 4096
-
-
-class _CallIdentity:
-    __slots__ = ("call",)
-
-    def __init__(self, call: Callable[..., Any]) -> None:
-        self.call = call
-
-    def __hash__(self) -> int:
-        return id(self.call)
-
-    def __eq__(self, other: object) -> bool:
-        return isinstance(other, _CallIdentity) and self.call is other.call
-
-
-def _get_oauth_scopes(*, dependant: Dependant) -> list[str]:
-    scopes = (
-        dependant.parent_oauth_scopes.copy() if dependant.parent_oauth_scopes else []
-    )
-    # This doesn't use a set to preserve order, just in case
-    for scope in dependant.own_oauth_scopes or []:
-        if scope not in scopes:
-            scopes.append(scope)
-    return scopes
+    @cached_property
+    def oauth_scopes(self) -> list[str]:
+        scopes = self.parent_oauth_scopes.copy() if self.parent_oauth_scopes else []
+        # This doesn't use a set to preserve order, just in case
+        for scope in self.own_oauth_scopes or []:
+            if scope not in scopes:
+                scopes.append(scope)
+        return scopes
 
 
 def _get_cache_key(
