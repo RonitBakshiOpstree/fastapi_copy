@@ -452,6 +452,9 @@ def add_non_field_param_to_dependency(
     elif lenient_issubclass(type_annotation, StarletteBackgroundTasks):
         dependant.background_tasks_param_name = param_name
         return True
+    elif _is_job_queue_annotation(type_annotation):
+        dependant.job_queue_param_name = param_name
+        return True
     elif lenient_issubclass(type_annotation, SecurityScopes):
         dependant.security_scopes_param_name = param_name
         return True
@@ -680,6 +683,21 @@ async def _solve_generator(
     return await stack.enter_async_context(cm)
 
 
+def _is_job_queue_annotation(type_annotation: Any) -> bool:
+    """True if a parameter is annotated with the job queue type."""
+    try:
+        from fastapi.jobs.queue import JobQueue as _JobQueue
+    except Exception:  # pragma: no cover
+        return False
+    return lenient_issubclass(type_annotation, _JobQueue)
+
+
+def _resolve_job_queue_param(request: Any) -> Any:
+    from fastapi.jobs.dependencies import resolve_job_queue
+
+    return resolve_job_queue(request)
+
+
 @dataclass
 class SolvedDependency:
     values: dict[str, Any]
@@ -878,6 +896,8 @@ async def solve_dependencies(
         if background_tasks is None:
             background_tasks = BackgroundTasks()
         values[dependant.background_tasks_param_name] = background_tasks
+    if dependant.job_queue_param_name:
+        values[dependant.job_queue_param_name] = _resolve_job_queue_param(request)
     if dependant.response_param_name:
         values[dependant.response_param_name] = response
     if dependant.security_scopes_param_name:

@@ -47,6 +47,7 @@ class Dependant:
     http_connection_param_name: str | None = None
     response_param_name: str | None = None
     background_tasks_param_name: str | None = None
+    job_queue_param_name: str | None = None
     security_scopes_param_name: str | None = None
     own_oauth_scopes: list[str] | None = None
     parent_oauth_scopes: list[str] | None = None
