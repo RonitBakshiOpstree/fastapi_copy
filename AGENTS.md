@@ -4,7 +4,8 @@
 FastAPI is a modern, high-performance Python web framework for building APIs based on standard Python type hints. It leverages Starlette for ASGI server capabilities and Pydantic for data validation, providing automatic OpenAPI documentation, editor support, and dependency injection.
 
 ## Folder map
-- `.github/workflows/` - CI/CD pipelines (tests, agent docs updates)
+- `.github/workflows/` - CI/CD pipelines (tests, agent docs updates via `agentmd_update.yml`)
+- `generate.py` - Script that updates AGENTS.md (uses `commit_doc` function)
 - `docs/en/docs/` - English documentation (MkDocs/Material theme)
   - `tutorial/` - Step-by-step user guide
   - `advanced/` - Additional features and configurations
