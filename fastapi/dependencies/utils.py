@@ -263,7 +263,7 @@ def _get_signature(call: Callable[..., Any]) -> inspect.Signature:
     except NameError:
         # Handle type annotations with if TYPE_CHECKING, not used by FastAPI
         # e.g. dependency return types
-        if sys.version_info >= (3, 14):
+        if sys.version_info >= (3, 14):  # pragma: no cover
             from annotationlib import Format
 
             signature = inspect.signature(call, annotation_format=Format.FORWARDREF)
@@ -339,7 +339,6 @@ def get_dependant(
     parent_oauth_scopes: list[str] | None = None,
     use_cache: bool = True,
     scope: Literal["function", "request", "lifespan"] | None = None,
-    concurrency: _DependencyConcurrency | None = None,
 ) -> Dependant:
     dependant = Dependant(
         call=call,
@@ -385,6 +384,22 @@ def get_dependant(
                 raise DependencyScopeError(
                     f'The dependency "{call_name}" has a scope of '
                     '"request", it cannot depend on dependencies with scope "function".'
+                )
+            # Lifespan-scoped dependencies can only depend on other lifespan-scoped deps.
+            if (
+                dependant.computed_scope == "lifespan"
+                and param_details.depends.scope
+                not in (
+                    None,
+                    "lifespan",
+                )
+            ):
+                assert dependant.call
+                call_name = getattr(dependant.call, "__name__", "<unnamed_callable>")
+                raise DependencyScopeError(
+                    f'The dependency "{call_name}" has a scope of '
+                    '"lifespan", it cannot depend on dependencies with scope '
+                    f'"{param_details.depends.scope}".'
                 )
             sub_own_oauth_scopes: list[str] = []
             if isinstance(param_details.depends, params.Security):
@@ -685,7 +700,7 @@ async def solve_dependencies(
     dependency_cache: dict[DependencyCacheKey, Any] | None = None,
     async_exit_stack: AsyncExitStack,
     embed_body_fields: bool,
-    _uses_scopes_cache: _UsesScopesCache | None = None,
+    solving_lifespan_deps: bool = False,
 ) -> SolvedDependency:
     if request is not None:
         request_astack = request.scope.get("fastapi_inner_astack")
@@ -758,19 +773,40 @@ async def solve_dependencies(
             dependency_cache=dependency_cache,
             async_exit_stack=async_exit_stack,
             embed_body_fields=embed_body_fields,
-            _uses_scopes_cache=_uses_scopes_cache,
+            solving_lifespan_deps=solving_lifespan_deps,
         )
         background_tasks = solved_result.background_tasks
         if solved_result.errors:
             errors.extend(solved_result.errors)
             continue
-        if request is None and sub_dependant.scope != "lifespan":
-            # Its children may need startup, but this dependency runs during a request.
-            continue
-        if sub_dependant.use_cache and sub_dependant_cache_key in dependency_cache:
-            solved = dependency_cache[sub_dependant_cache_key]
-        elif _is_gen_callable(use_sub_dependant.call) or _is_async_gen_callable(
-            use_sub_dependant.call
+        if sub_dependant.use_cache and sub_dependant.cache_key in dependency_cache:
+            solved = dependency_cache[sub_dependant.cache_key]
+        elif sub_dependant.computed_scope == "lifespan":
+            # At request time, lifespan deps must come from cache (set at startup).
+            if sub_dependant.cache_key in dependency_cache:
+                solved = dependency_cache[sub_dependant.cache_key]  # pragma: no cover
+            elif solving_lifespan_deps:
+                # At startup: run the lifespan dep; request_astack is the lifespan stack.
+                if (
+                    use_sub_dependant.is_gen_callable
+                    or use_sub_dependant.is_async_gen_callable
+                ):
+                    solved = await _solve_generator(
+                        dependant=use_sub_dependant,
+                        stack=request_astack,
+                        sub_values=solved_result.values,
+                    )
+                elif use_sub_dependant.is_coroutine_callable:
+                    solved = await call(**solved_result.values)
+                else:
+                    solved = await run_in_threadpool(call, **solved_result.values)
+            else:
+                raise DependencyScopeError(
+                    "Lifespan-scoped dependency was not initialized at application startup. "
+                    "Ensure the application lifespan runs and populates lifespan dependencies."
+                )
+        elif (
+            use_sub_dependant.is_gen_callable or use_sub_dependant.is_async_gen_callable
         ):
             use_astack = request_astack
             if sub_dependant.scope == "function":
