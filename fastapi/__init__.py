@@ -20,6 +20,16 @@ from .param_functions import Query as Query
 from .param_functions import Security as Security
 from .requests import Request as Request
 from .responses import Response as Response
+from .jobs import Job as Job
+from .jobs import JobPriority as JobPriority
+from .jobs import JobQueue as JobQueue
+from .jobs import JobQueueConfig as JobQueueConfig
+from .jobs import JobStatus as JobStatus
+from .jobs import QueueStats as QueueStats
+from .jobs import RegisteredJob as RegisteredJob
+from .jobs import RetryPolicy as RetryPolicy
+from .jobs import get_current_job as get_current_job
+from .jobs import get_job_queue as get_job_queue
 from .routing import APIRouter as APIRouter
 from .websockets import WebSocket as WebSocket
 from .websockets import WebSocketDisconnect as WebSocketDisconnect

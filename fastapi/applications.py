@@ -95,6 +95,28 @@ def _wrap_lifespan_with_dependency_cache(original: Any) -> Any:
     return wrapped
 
 
+def _wrap_lifespan_with_job_queue(original: Any, queue: Any) -> Any:
+    """Start/stop the job queue around the app lifespan."""
+
+    def wrapped(app: Any) -> Any:
+        @asynccontextmanager
+        async def cm() -> Any:
+            await queue.start()
+            orig_cm = original(app)
+            try:
+                yield await orig_cm.__aenter__()
+            finally:
+                import sys
+
+                exc_type, exc_val, exc_tb = sys.exc_info()
+                await queue.stop()
+                await orig_cm.__aexit__(exc_type, exc_val, exc_tb)
+
+        return cm()
+
+    return wrapped
+
+
 class FastAPI(Starlette):
     """
     `FastAPI` app class, the main entrypoint to use FastAPI.
@@ -932,6 +954,35 @@ class FastAPI(Starlette):
                 "with `max_part_size`. Each omitted setting inherits its default."
             ),
         ] = None,
+        job_queue: Annotated[
+            Any,
+            Doc(
+                """
+                An in-process job queue for background work that must not
+                block a request. Workers start/stop with the app lifespan
+                and the queue is injected for parameters annotated with
+                `JobQueue`, or via `Depends(get_job_queue)`.
+
+                Pass a `JobQueue` instance, a `JobQueueConfig`, a `dict`
+                of config values, or `None` to create a default queue.
+
+                **Example**
+
+                ```python
+                from fastapi import FastAPI
+                from fastapi.jobs import JobQueue
+
+                queue = JobQueue(max_workers=4)
+                app = FastAPI(job_queue=queue)
+
+                @app.post("/jobs")
+                async def create_job(queue: JobQueue):
+                    job = queue.enqueue(process, payload)
+                    return {"job_id": job.id}
+                ```
+                """
+            ),
+        ] = None,
     ) -> None:
         self.max_body_size = max_body_size
         self.debug = debug
@@ -1027,6 +1078,7 @@ class FastAPI(Starlette):
                 """
             ),
         ] = State()
+        self.state.job_queue = None  # set to the resolved queue below
         self.dependency_overrides: Annotated[
             dict[Callable[..., Any], Callable[..., Any]],
             Doc(
@@ -1058,6 +1110,18 @@ class FastAPI(Starlette):
         else:
             _inner_lifespan = lifespan
         _lifespan = _wrap_lifespan_with_dependency_cache(_inner_lifespan)
+        # Normalise the job queue and bind it to the app/state. Workers
+        # start/stop with the app lifespan.
+        from fastapi.jobs import JobQueue as _JobQueue
+        from fastapi.jobs.models import JobQueueConfig as _JobQueueConfig
+
+        if job_queue is None or isinstance(job_queue, (_JobQueueConfig, dict)):
+            _resolved_queue = _JobQueue(job_queue)
+        else:
+            _resolved_queue = job_queue
+        self.job_queue: _JobQueue = _resolved_queue
+        self.state.job_queue = _resolved_queue
+        _lifespan = _wrap_lifespan_with_job_queue(_lifespan, _resolved_queue)
         self.router: routing.APIRouter = routing.APIRouter(
             routes=routes,
             redirect_slashes=redirect_slashes,
