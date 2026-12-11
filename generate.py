@@ -221,19 +221,42 @@ def commit_doc(path="AGENTS.md"):
 
 
 def main():
-    head_sha = git("rev-parse", "HEAD")
+    head_sha = os.getenv("HEAD_SHA") or git("rev-parse", "HEAD")
     last_sha = os.getenv("LAST_SYNC")
+
     doc = read_doc()
 
-    # first run: create AGENTS.md
-    if not doc or not last_sha:
+    # First run: create AGENTS.md
+    if not doc:
         text = call_llm(CREATE_SYSTEM, repo_snapshot())
-        text = text.strip().removeprefix("```markdown").removeprefix("```").removesuffix("```").strip()
+        text = (
+            text.strip()
+            .removeprefix("```markdown")
+            .removeprefix("```")
+            .removesuffix("```")
+            .strip()
+        )
+
         write_doc(text + "\n")
+
         if os.getenv("CI"):
             commit_doc()
-        print("Created AGENTS.md")
 
+        print("Created AGENTS.md")
+        return  # Important: stop execution here
+
+    # No previous SHA available
+    if not last_sha or set(last_sha) == {"0"}:
+        print("No previous sync SHA found.")
+
+        # Use the previous commit if available
+        try:
+            last_sha = git("rev-parse", f"{head_sha}^")
+        except RuntimeError:
+            print("No previous commit available. Skipping incremental update.")
+            return
+
+    # Already synchronized
     if last_sha == head_sha:
         print("Up to date")
         return
